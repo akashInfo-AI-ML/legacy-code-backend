@@ -13,14 +13,14 @@ load_dotenv()
 
 from models import (
     UploadResponse, ArchitectureResponse, AnalysisRequest, 
-    ImpactAnalysisRequest, HealthScoreResponse, RecommendationsResponse,
-    BusinessRulesResponse, EffortEstimateResponse, MigrationRoadmapResponse
+    ImpactAnalysisRequest, RecommendationsResponse,
+    BusinessRulesResponse, EffortEstimateResponse, MigrationRoadmapResponse,
+    CompleteAnalysisResponse
 )
 from services.scanner import RoslynScanner
 from services.graph_builder import DependencyGraphBuilder
 from services.ai_analyzer import AIAnalyzer
 from services.impact_analyzer import ImpactAnalyzer
-from services.health_score import HealthScoreCalculator
 from services.business_rules_extractor import BusinessRulesExtractor
 from services.effort_estimator import EffortEstimator
 from services.migration_roadmap import MigrationRoadmapGenerator
@@ -52,7 +52,6 @@ scanner = RoslynScanner()
 graph_builder = DependencyGraphBuilder()
 ai_analyzer = AIAnalyzer()
 impact_analyzer = ImpactAnalyzer()
-health_calculator = HealthScoreCalculator()
 business_rules_extractor = BusinessRulesExtractor()
 effort_estimator = EffortEstimator()
 migration_roadmap_generator = MigrationRoadmapGenerator()
@@ -119,7 +118,7 @@ async def upload_solution(file: UploadFile = File(...)):
 
 @app.post("/scan/{project_id}")
 def scan_solution(project_id: str):
-    """Scan uploaded solution"""
+    """Scan uploaded solution and extract code samples"""
     try:
         if project_id not in projects_db:
             raise HTTPException(status_code=404, detail="Project not found")
@@ -131,8 +130,23 @@ def scan_solution(project_id: str):
         print(f"Scanning: {file_path}")
         scan_results = scanner.scan(file_path)
         
+        # Extract code samples for AI analysis
+        print(f"Extracting code samples for AI analysis...")
+        
+        # Determine directory to scan for code samples
+        if file_path.endswith('.zip'):
+            extract_dir = file_path.replace('.zip', '_extracted')
+        elif file_path.endswith('.sln'):
+            extract_dir = os.path.dirname(file_path)
+        else:
+            extract_dir = file_path if os.path.isdir(file_path) else os.path.dirname(file_path)
+        
+        code_samples = scanner.extract_code_samples(extract_dir, max_samples=10)
+        print(f"✅ Extracted {len(code_samples)} code samples")
+        
         project["status"] = "scanned"
         project["scan_results"] = scan_results
+        project["code_samples"] = code_samples  # Store for AI analysis
         
         return {
             "project_id": project_id,
@@ -140,7 +154,8 @@ def scan_solution(project_id: str):
             "files_found": scan_results.get("total_files", 0),
             "classes": scan_results.get("total_classes", 0),
             "dependencies": len(scan_results.get("dependencies", [])),
-            "message": "Solution scanned successfully"
+            "code_samples_extracted": len(code_samples),
+            "message": "Solution scanned successfully with code samples extracted for AI analysis"
         }
     except Exception as e:
         print(f"Scan error: {str(e)}")
@@ -149,7 +164,7 @@ def scan_solution(project_id: str):
 
 @app.get("/architecture/{project_id}", response_model=ArchitectureResponse)
 def get_architecture(project_id: str):
-    """Get architecture and dependency graph"""
+    """Get architecture and dependency graph with detected patterns"""
     try:
         if project_id not in projects_db:
             raise HTTPException(status_code=404, detail="Project not found")
@@ -159,16 +174,26 @@ def get_architecture(project_id: str):
         if not project.get("scan_results"):
             raise HTTPException(status_code=400, detail="Project not scanned yet")
         
-        # Build dependency graph
+        # Build dependency graph (includes pattern detection)
         graph_data = graph_builder.build_graph(project["scan_results"])
         
         project["architecture"] = graph_data
+        
+        # Extract architecture patterns for response
+        arch_patterns = graph_data.get("architecture_patterns", {})
         
         return ArchitectureResponse(
             project_id=project_id,
             nodes=graph_data.get("nodes", []),
             edges=graph_data.get("edges", []),
-            layers=graph_data.get("layers", [])
+            layers=graph_data.get("layers", []),
+            # Include additional architecture insights
+            **{
+                "detected_patterns": arch_patterns.get("detected_patterns", []),
+                "architectural_style": arch_patterns.get("architectural_style", "Unknown"),
+                "framework_versions": arch_patterns.get("framework_versions", {}),
+                "modernization_signals": arch_patterns.get("modernization_signals", {})
+            }
         )
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -176,7 +201,7 @@ def get_architecture(project_id: str):
 
 @app.post("/ai/analyze")
 def ai_analyze(request: AnalysisRequest):
-    """Extract business capabilities using AI"""
+    """Extract business capabilities and architecture analysis using AI with actual code"""
     try:
         if request.project_id not in projects_db:
             raise HTTPException(status_code=404, detail="Project not found")
@@ -186,21 +211,37 @@ def ai_analyze(request: AnalysisRequest):
         if not project.get("architecture"):
             raise HTTPException(status_code=400, detail="Architecture not analyzed yet")
         
-        # AI analysis
+        # Get code samples if available
+        code_samples = project.get("code_samples", [])
+        
+        print(f"🔍 Starting AI analysis...")
+        print(f"   Architecture nodes: {len(project['architecture'].get('nodes', []))}")
+        print(f"   Code samples: {len(code_samples)}")
+        
+        # AI analysis with actual code samples
         analysis = ai_analyzer.analyze(
             architecture=project["architecture"],
-            context=request.context
+            context=request.context,
+            code_samples=code_samples  # Pass actual code to AI
         )
         
         project["ai_analysis"] = analysis
         
+        # Return comprehensive analysis including current and recommended architecture
         return {
             "project_id": request.project_id,
+            "current_architecture": analysis.get("current_architecture", {}),
+            "recommended_architecture": analysis.get("recommended_architecture", {}),
             "business_capabilities": analysis.get("capabilities", []),
             "modules": analysis.get("modules", []),
+            "patterns_detected": analysis.get("patterns_detected", []),
+            "anti_patterns": analysis.get("anti_patterns", []),
+            "technical_debt": analysis.get("technical_debt", {}),
+            "modernization_opportunities": analysis.get("modernization_opportunities", []),
             "summary": analysis.get("summary", "")
         }
     except Exception as e:
+        print(f"❌ AI Analysis error: {str(e)}")
         raise HTTPException(status_code=400, detail=str(e))
 
 
@@ -236,38 +277,9 @@ def impact_analysis(request: ImpactAnalysisRequest):
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@app.get("/health/{project_id}", response_model=HealthScoreResponse)
-def get_health_score(project_id: str):
-    """Get codebase health score"""
-    try:
-        if project_id not in projects_db:
-            raise HTTPException(status_code=404, detail="Project not found")
-        
-        project = projects_db[project_id]
-        
-        if not project.get("architecture"):
-            raise HTTPException(status_code=400, detail="Architecture not analyzed yet")
-        
-        # Calculate health score
-        health = health_calculator.calculate(project["architecture"])
-        
-        project["health_score"] = health
-        
-        return HealthScoreResponse(
-            project_id=project_id,
-            overall_score=health.get("overall_score", 50),
-            architecture_score=health.get("architecture_score", 50),
-            complexity_score=health.get("complexity_score", 50),
-            maintainability_score=health.get("maintainability_score", 50),
-            issues=health.get("issues", [])
-        )
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
 @app.get("/recommendations/{project_id}", response_model=RecommendationsResponse)
 def get_recommendations(project_id: str):
-    """Get modernization recommendations"""
+    """Get AI-powered modernization recommendations based on actual code analysis"""
     try:
         if project_id not in projects_db:
             raise HTTPException(status_code=404, detail="Project not found")
@@ -275,43 +287,24 @@ def get_recommendations(project_id: str):
         project = projects_db[project_id]
         
         if not project.get("architecture"):
-            raise HTTPException(status_code=400, detail="Architecture not analyzed yet")
+            raise HTTPException(status_code=400, detail="Architecture not analyzed yet. Please run /architecture/{project_id} first")
         
-        # Generate recommendations
-        recommendations = {
-            "quick_wins": [
-                {
-                    "id": "qw1",
-                    "title": "Migrate to Entity Framework Core",
-                    "effort": "medium",
-                    "impact": "high",
-                    "description": "Move from legacy EF to EF Core for better performance"
-                }
-            ],
-            "refactoring": [
-                {
-                    "id": "ref1",
-                    "title": "Extract Microservices",
-                    "effort": "high",
-                    "impact": "very_high",
-                    "description": "Break monolith into independent services"
-                }
-            ],
-            "modernization_path": [
-                {
-                    "phase": 1,
-                    "title": "Assessment & Quick Wins",
-                    "duration": "4 weeks",
-                    "items": ["qw1"]
-                },
-                {
-                    "phase": 2,
-                    "title": "Core Migration",
-                    "duration": "12 weeks",
-                    "items": ["ref1"]
-                }
-            ]
-        }
+        print(f"🎯 Generating AI-powered recommendations for project {project_id}...")
+        
+        # Get AI analysis if available (for better recommendations)
+        ai_analysis = project.get("ai_analysis")
+        code_samples = project.get("code_samples", [])
+        
+        # Generate AI-powered recommendations
+        recommendations = ai_analyzer.generate_recommendations(
+            architecture=project["architecture"],
+            ai_analysis=ai_analysis,
+            code_samples=code_samples
+        )
+        
+        print(f"✅ Generated {len(recommendations.get('quick_wins', []))} quick wins")
+        print(f"✅ Generated {len(recommendations.get('refactoring', []))} refactoring recommendations")
+        print(f"✅ Generated {len(recommendations.get('modernization_path', []))} phases")
         
         project["recommendations"] = recommendations
         
@@ -322,10 +315,159 @@ def get_recommendations(project_id: str):
             modernization_path=recommendations.get("modernization_path", [])
         )
     except Exception as e:
+        print(f"❌ Recommendations error: {str(e)}")
         raise HTTPException(status_code=400, detail=str(e))
 
 
-        raise HTTPException(status_code=400, detail=str(e))
+@app.get("/complete-analysis/{project_id}", response_model=CompleteAnalysisResponse)
+def get_complete_analysis(project_id: str):
+    """
+    Get complete analysis report with all information in one response:
+    - Current and recommended architecture
+    - AI analysis (capabilities, patterns, anti-patterns)
+    - Recommendations (quick wins, refactoring, migration path)
+    - Effort estimation
+    - Impact analysis
+    - Migration roadmap
+    """
+    try:
+        if project_id not in projects_db:
+            raise HTTPException(status_code=404, detail="Project not found")
+        
+        project = projects_db[project_id]
+        
+        print(f"📊 Generating complete analysis for project {project_id}...")
+        
+        # Ensure architecture is analyzed
+        if not project.get("architecture"):
+            raise HTTPException(
+                status_code=400, 
+                detail="Architecture not analyzed yet. Please run POST /scan/{project_id} and GET /architecture/{project_id} first"
+            )
+        
+        # Get or generate AI analysis
+        ai_analysis = project.get("ai_analysis")
+        if not ai_analysis:
+            print("🤖 Running AI analysis...")
+            code_samples = project.get("code_samples", [])
+            ai_analysis = ai_analyzer.analyze(
+                architecture=project["architecture"],
+                context=None,
+                code_samples=code_samples
+            )
+            project["ai_analysis"] = ai_analysis
+        
+        # Get or generate recommendations
+        recommendations = project.get("recommendations")
+        if not recommendations:
+            print("💡 Generating recommendations...")
+            code_samples = project.get("code_samples", [])
+            recommendations = ai_analyzer.generate_recommendations(
+                architecture=project["architecture"],
+                ai_analysis=ai_analysis,
+                code_samples=code_samples
+            )
+            project["recommendations"] = recommendations
+        
+        # Get or generate effort estimate
+        effort_estimate = project.get("effort_estimate")
+        if not effort_estimate:
+            print("⏱️ Calculating effort estimate...")
+            effort_estimate = effort_estimator.estimate(
+                scan_results=project["scan_results"],
+                architecture=project["architecture"],
+                ai_analysis=ai_analysis
+            )
+            project["effort_estimate"] = effort_estimate
+        
+        # Get or generate migration roadmap
+        migration_roadmap = project.get("migration_roadmap")
+        if not migration_roadmap:
+            print("🗺️ Generating migration roadmap...")
+            business_rules = project.get("business_rules")
+            if not business_rules:
+                business_rules = business_rules_extractor.extract(
+                    scan_results=project["scan_results"],
+                    architecture=project["architecture"]
+                )
+                project["business_rules"] = business_rules
+            
+            migration_roadmap = migration_roadmap_generator.generate(
+                architecture=project["architecture"],
+                ai_analysis=ai_analysis,
+                business_rules=business_rules,
+                effort_estimate=effort_estimate
+            )
+            project["migration_roadmap"] = migration_roadmap
+        
+        # Get architecture graph data
+        architecture = project["architecture"]
+        architecture_patterns = architecture.get("architecture_patterns", {})
+        
+        print("✅ Complete analysis ready!")
+        
+        # Build comprehensive response
+        return CompleteAnalysisResponse(
+            project_id=project_id,
+            project_info={
+                "filename": project.get("filename"),
+                "uploaded_at": project.get("created_at"),
+                "status": project.get("status"),
+                "files_count": project.get("scan_results", {}).get("total_files", 0),
+                "classes_count": project.get("scan_results", {}).get("total_classes", 0)
+            },
+            
+            # Architecture
+            current_architecture=ai_analysis.get("current_architecture"),
+            recommended_architecture=ai_analysis.get("recommended_architecture"),
+            architecture_graph={
+                "nodes": architecture.get("nodes", []),
+                "edges": architecture.get("edges", []),
+                "layers": architecture.get("layers", []),
+                "metrics": architecture.get("metrics", {})
+            },
+            detected_patterns=architecture_patterns.get("detected_patterns", []),
+            
+            # AI Analysis
+            business_capabilities=ai_analysis.get("capabilities", []),
+            modules=ai_analysis.get("modules", []),
+            anti_patterns=ai_analysis.get("anti_patterns", []),
+            technical_debt=ai_analysis.get("technical_debt"),
+            
+            # Recommendations
+            quick_wins=recommendations.get("quick_wins", []),
+            refactoring=recommendations.get("refactoring", []),
+            modernization_path=recommendations.get("modernization_path", []),
+            
+            # Effort Estimation
+            effort_estimate={
+                "story_points": effort_estimate.get("story_points", {}),
+                "time_estimates": effort_estimate.get("time_estimates", {}),
+                "cost_estimates": effort_estimate.get("cost_estimates", {}),
+                "total_estimated_effort": recommendations.get("total_estimated_effort", {}),
+                "confidence_level": effort_estimate.get("confidence_level", "medium")
+            },
+            
+            # Migration Roadmap
+            migration_roadmap={
+                "strategy": migration_roadmap.get("strategy", {}),
+                "modernization_steps": migration_roadmap.get("modernization_steps", []),
+                "technology_stack": migration_roadmap.get("technology_stack", {}),
+                "timeline": migration_roadmap.get("timeline", {})
+            },
+            
+            # Summary
+            summary=ai_analysis.get("summary", "Complete analysis available"),
+            analysis_complete=True
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"❌ Complete analysis error: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Complete analysis failed: {str(e)}")
 
 
 @app.get("/business-rules/{project_id}", response_model=BusinessRulesResponse)
@@ -377,16 +519,10 @@ def get_effort_estimate(project_id: str):
         if not project.get("architecture"):
             raise HTTPException(status_code=400, detail="Architecture not analyzed yet")
         
-        if not project.get("health_score"):
-            # Calculate health score if not already done
-            health = health_calculator.calculate(project["architecture"])
-            project["health_score"] = health
-        
         # Calculate effort estimate
         effort_estimate = effort_estimator.estimate(
             scan_results=project["scan_results"],
             architecture=project["architecture"],
-            health_score=project["health_score"],
             ai_analysis=project.get("ai_analysis")
         )
         
@@ -417,10 +553,6 @@ def get_migration_roadmap(project_id: str):
         if not project.get("architecture"):
             raise HTTPException(status_code=400, detail="Architecture not analyzed yet")
         
-        if not project.get("health_score"):
-            health = health_calculator.calculate(project["architecture"])
-            project["health_score"] = health
-        
         if not project.get("business_rules"):
             business_rules = business_rules_extractor.extract(
                 scan_results=project["scan_results"],
@@ -432,7 +564,6 @@ def get_migration_roadmap(project_id: str):
             effort_estimate = effort_estimator.estimate(
                 scan_results=project["scan_results"],
                 architecture=project["architecture"],
-                health_score=project["health_score"],
                 ai_analysis=project.get("ai_analysis")
             )
             project["effort_estimate"] = effort_estimate
@@ -440,7 +571,6 @@ def get_migration_roadmap(project_id: str):
         # Generate migration roadmap
         roadmap = migration_roadmap_generator.generate(
             architecture=project["architecture"],
-            health_score=project["health_score"],
             business_rules=project["business_rules"],
             effort_estimate=project["effort_estimate"],
             ai_analysis=project.get("ai_analysis")

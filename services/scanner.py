@@ -239,6 +239,98 @@ class RoslynScanner:
         
         return 'class'
     
+    def extract_code_samples(self, dir_path: str, max_samples: int = 10) -> List[Dict[str, str]]:
+        """
+        Extract actual code samples for AI analysis
+        Returns representative code samples from different layers
+        """
+        samples = []
+        sample_count = {
+            "controller": 0,
+            "service": 0,
+            "repository": 0,
+            "model": 0,
+            "other": 0
+        }
+        max_per_type = 2  # Max samples per type
+        
+        # Walk through directory
+        for root, dirs, files in os.walk(dir_path):
+            # Skip common non-code directories
+            dirs[:] = [d for d in dirs if d not in ['bin', 'obj', 'packages', 'node_modules', '.vs', '.git']]
+            
+            for file in files:
+                if file.endswith('.cs'):
+                    file_full_path = os.path.join(root, file)
+                    
+                    try:
+                        # Detect encoding
+                        with open(file_full_path, 'rb') as f:
+                            raw_data = f.read()
+                            detected = chardet.detect(raw_data)
+                            encoding = detected['encoding'] or 'utf-8'
+                        
+                        # Read file content
+                        with open(file_full_path, 'r', encoding=encoding, errors='ignore') as f:
+                            content = f.read()
+                        
+                        # Determine file type
+                        file_type = self._determine_file_type_from_content(file, content)
+                        
+                        # Add sample if we haven't reached limit for this type
+                        if sample_count.get(file_type, 0) < max_per_type and len(samples) < max_samples:
+                            # Truncate very large files
+                            if len(content) > 5000:
+                                content = content[:5000] + "\n\n... (truncated)"
+                            
+                            samples.append({
+                                "file_path": os.path.relpath(file_full_path, dir_path).replace('\\', '/'),
+                                "file_type": file_type,
+                                "code": content,
+                                "size": len(content)
+                            })
+                            
+                            sample_count[file_type] = sample_count.get(file_type, 0) + 1
+                    
+                    except Exception as e:
+                        print(f"Error reading {file_full_path}: {str(e)}")
+                        continue
+                
+                # Stop if we have enough samples
+                if len(samples) >= max_samples:
+                    break
+            
+            if len(samples) >= max_samples:
+                break
+        
+        return samples
+    
+    def _determine_file_type_from_content(self, filename: str, content: str) -> str:
+        """Determine file type from filename and content"""
+        filename_lower = filename.lower()
+        content_lower = content.lower()
+        
+        # Check filename first
+        if 'controller' in filename_lower:
+            return 'controller'
+        elif 'service' in filename_lower:
+            return 'service'
+        elif 'repository' in filename_lower:
+            return 'repository'
+        elif 'model' in filename_lower or 'entity' in filename_lower:
+            return 'model'
+        
+        # Check content
+        if 'class' in content_lower:
+            if 'controller' in content_lower or ': controller' in content_lower or ': apicontroller' in content_lower:
+                return 'controller'
+            elif 'repository' in content_lower or 'dbcontext' in content_lower:
+                return 'repository'
+            elif 'service' in content_lower:
+                return 'service'
+        
+        return 'other'
+    
     def _get_mock_data(self) -> Dict[str, Any]:
         """Return mock data when scanning fails"""
         return {

@@ -175,30 +175,6 @@ def test_ai_analysis(project_id):
         print_error(f"AI analysis failed: {str(e)}")
         return False
 
-def test_health_score(project_id):
-    """Test health score calculation"""
-    if not project_id:
-        print_warning("No project ID. Skipping health score test.")
-        return False
-    
-    print_info(f"Testing health score for project {project_id}...")
-    try:
-        response = requests.get(f"{BASE_URL}/health/{project_id}")
-        if response.status_code == 200:
-            data = response.json()
-            print_success(f"Health score calculated!")
-            print_info(f"Overall score: {data.get('overall_score')}")
-            print_info(f"Architecture score: {data.get('architecture_score')}")
-            print_info(f"Complexity score: {data.get('complexity_score')}")
-            print_info(f"Issues found: {len(data.get('issues', []))}")
-            return True
-        else:
-            print_error(f"Health score failed with status {response.status_code}: {response.text}")
-            return False
-    except Exception as e:
-        print_error(f"Health score failed: {str(e)}")
-        return False
-
 def test_recommendations(project_id):
     """Test recommendations generation"""
     if not project_id:
@@ -280,7 +256,6 @@ def main():
         results.append(("Architecture", test_architecture(project_id)))
         time.sleep(1)
         results.append(("AI Analysis", test_ai_analysis(project_id)))
-        results.append(("Health Score", test_health_score(project_id)))
         results.append(("Recommendations", test_recommendations(project_id)))
     else:
         print_warning("Upload tests skipped. To test upload functionality:")

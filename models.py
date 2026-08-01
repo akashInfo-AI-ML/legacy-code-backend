@@ -13,6 +13,14 @@ class ArchitectureResponse(BaseModel):
     nodes: List[Dict[str, Any]]
     edges: List[Dict[str, Any]]
     layers: List[str]
+    # Enhanced architecture analysis fields
+    detected_patterns: Optional[List[Dict[str, Any]]] = []
+    architectural_style: Optional[str] = "Unknown"
+    framework_versions: Optional[Dict[str, Any]] = {}
+    modernization_signals: Optional[Dict[str, Any]] = {}
+    
+    class Config:
+        extra = "allow"  # Allow additional fields
 
 
 class AnalysisRequest(BaseModel):
@@ -24,15 +32,6 @@ class ImpactAnalysisRequest(BaseModel):
     project_id: str
     change_scope: str
     affected_modules: List[str]
-
-
-class HealthScoreResponse(BaseModel):
-    project_id: str
-    overall_score: float
-    architecture_score: float
-    complexity_score: float
-    maintainability_score: float
-    issues: List[Dict[str, Any]]
 
 
 class RecommendationsResponse(BaseModel):
@@ -69,3 +68,42 @@ class MigrationRoadmapResponse(BaseModel):
     rollback_plan: Dict[str, Any]
     success_metrics: Dict[str, Any]
     timeline: Dict[str, Any]
+
+
+class CompleteAnalysisResponse(BaseModel):
+    """Comprehensive analysis response with all information in one place"""
+    project_id: str
+    project_info: Dict[str, Any]
+    
+    # Architecture Analysis
+    current_architecture: Optional[Dict[str, Any]] = None
+    recommended_architecture: Optional[Dict[str, Any]] = None
+    architecture_graph: Optional[Dict[str, Any]] = None
+    detected_patterns: Optional[List[Dict[str, Any]]] = []
+    
+    # AI Analysis
+    business_capabilities: Optional[List[Dict[str, Any]]] = []
+    modules: Optional[List[Dict[str, Any]]] = []
+    anti_patterns: Optional[List[Dict[str, Any]]] = []
+    technical_debt: Optional[Dict[str, Any]] = None
+    
+    # Recommendations
+    quick_wins: Optional[List[Dict[str, Any]]] = []
+    refactoring: Optional[List[Dict[str, Any]]] = []
+    modernization_path: Optional[List[Dict[str, Any]]] = []
+    
+    # Effort Estimation
+    effort_estimate: Optional[Dict[str, Any]] = None
+    
+    # Impact Analysis
+    impact_analysis: Optional[Dict[str, Any]] = None
+    
+    # Migration Roadmap
+    migration_roadmap: Optional[Dict[str, Any]] = None
+    
+    # Summary
+    summary: Optional[str] = None
+    analysis_complete: bool = False
+    
+    class Config:
+        extra = "allow"

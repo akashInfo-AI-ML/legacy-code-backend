@@ -33,14 +33,13 @@ class MigrationRoadmapGenerator:
     
     def generate(self,
                  architecture: Dict[str, Any],
-                 health_score: Dict[str, Any],
                  business_rules: Dict[str, Any],
                  effort_estimate: Dict[str, Any],
                  ai_analysis: Dict[str, Any] = None) -> Dict[str, Any]:
         """Generate comprehensive migration roadmap"""
         
         # Generate migration strategy
-        strategy = self._determine_migration_strategy(architecture, health_score)
+        strategy = self._determine_migration_strategy(architecture)
         
         # Generate modernization steps
         modernization_steps = self._generate_modernization_steps(architecture, ai_analysis)
@@ -71,20 +70,19 @@ class MigrationRoadmapGenerator:
             "critical_path": self._identify_critical_path(modernization_steps)
         }
     
-    def _determine_migration_strategy(self, architecture: Dict[str, Any], health_score: Dict[str, Any]) -> Dict[str, Any]:
+    def _determine_migration_strategy(self, architecture: Dict[str, Any]) -> Dict[str, Any]:
         """Determine best migration strategy"""
         
-        health = health_score.get("overall_score", 50)
         node_count = len(architecture.get("nodes", []))
         complexity = architecture.get("metrics", {}).get("cyclic_complexity", 0)
         
         # Decision logic
-        if health < 30 or complexity > 10:
+        if complexity > 10:
             approach = "strangler_fig"
-            rationale = "Low health score and high complexity suggest gradual replacement"
-        elif node_count < 20 and health > 70:
+            rationale = "High complexity suggests gradual replacement"
+        elif node_count < 20 and complexity < 3:
             approach = "big_bang"
-            rationale = "Small, healthy codebase suitable for complete migration"
+            rationale = "Small, low-complexity codebase suitable for complete migration"
         else:
             approach = "phased_migration"
             rationale = "Moderate size and health suggest incremental migration"

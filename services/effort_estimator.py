@@ -43,12 +43,11 @@ class EffortEstimator:
     def estimate(self, 
                  scan_results: Dict[str, Any], 
                  architecture: Dict[str, Any],
-                 health_score: Dict[str, Any],
                  ai_analysis: Dict[str, Any] = None) -> Dict[str, Any]:
         """Estimate effort for migration and modernization"""
         
         # Calculate base metrics
-        metrics = self._calculate_base_metrics(scan_results, architecture, health_score)
+        metrics = self._calculate_base_metrics(scan_results, architecture)
         
         # Calculate story points
         story_points = self._calculate_story_points(metrics, ai_analysis)
@@ -60,7 +59,7 @@ class EffortEstimator:
         cost_estimates = self._calculate_cost_estimates(time_estimates)
         
         # Assess risks
-        risks = self._assess_risks(metrics, health_score, ai_analysis)
+        risks = self._assess_risks(metrics, ai_analysis)
         
         # Generate breakdown by phase
         phase_breakdown = self._generate_phase_breakdown(metrics, story_points)
@@ -82,8 +81,7 @@ class EffortEstimator:
         }
     
     def _calculate_base_metrics(self, scan_results: Dict[str, Any], 
-                                 architecture: Dict[str, Any],
-                                 health_score: Dict[str, Any]) -> Dict[str, Any]:
+                                 architecture: Dict[str, Any]) -> Dict[str, Any]:
         """Calculate base complexity metrics"""
         
         total_files = scan_results.get("total_files", 0)
@@ -100,10 +98,10 @@ class EffortEstimator:
         if total_loc == 0:
             total_loc = total_files * 200  # Estimate 200 lines per file
         
-        # Get health scores
-        overall_health = health_score.get("overall_score", 50)
-        complexity_score = health_score.get("complexity_score", 50)
-        maintainability_score = health_score.get("maintainability_score", 50)
+        # Calculate quality metrics from architecture metrics
+        overall_health = 50  # Default medium quality
+        complexity_score = max(0, 100 - (arch_metrics.get("cyclic_complexity", 0) * 10))
+        maintainability_score = 50  # Default medium maintainability
         
         return {
             "total_files": total_files,
@@ -277,7 +275,6 @@ class EffortEstimator:
         }
     
     def _assess_risks(self, metrics: Dict[str, Any], 
-                      health_score: Dict[str, Any],
                       ai_analysis: Dict[str, Any] = None) -> List[Dict[str, Any]]:
         """Assess project risks"""
         
@@ -316,13 +313,13 @@ class EffortEstimator:
                 "mitigation": "Break circular dependencies before migration, use dependency inversion"
             })
         
-        # Low health score risks
-        if metrics["overall_health"] < 40:
+        # Low maintainability risks
+        if metrics["maintainability_score"] < 40:
             risks.append({
                 "category": "quality",
                 "severity": "critical",
-                "title": "Poor Code Health",
-                "description": "Low code health indicates significant technical debt",
+                "title": "Poor Code Maintainability",
+                "description": "Low maintainability indicates significant technical debt",
                 "impact": "50-100% effort increase",
                 "mitigation": "Address critical issues first, consider rewrite for worst modules"
             })
@@ -455,8 +452,8 @@ class EffortEstimator:
     def _calculate_confidence(self, metrics: Dict[str, Any]) -> str:
         """Calculate confidence level of estimates"""
         
-        # Confidence based on health score and completeness of data
-        health = metrics["overall_health"]
+        # Confidence based on completeness of data
+        health = metrics.get("maintainability_score", 50)
         
         if health > 70 and metrics["total_files"] > 0:
             return "high"

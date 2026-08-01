@@ -4,7 +4,7 @@ import os
 import google.generativeai as genai
 
 
-class AIAnalyzer:
+class AIAvnalyzer:
     """AI-powered analysis using Google Gemini"""
     
     def __init__(self):
@@ -46,8 +46,15 @@ class AIAnalyzer:
             print(f"   AI Enabled: {self.ai_enabled}")
             print(f"   API Key: {'✓' if self.api_key else '✗'}")
     
-    def analyze(self, architecture: Dict[str, Any], context: str = None) -> Dict[str, Any]:
-        """Extract business capabilities using AI"""
+    def analyze(self, architecture: Dict[str, Any], context: str = None, code_samples: List[Dict[str, str]] = None) -> Dict[str, Any]:
+        """
+        Extract business capabilities and architecture analysis using AI
+        
+        Args:
+            architecture: Architecture graph data
+            context: Optional context string
+            code_samples: Optional list of actual code samples for deeper analysis
+        """
         
         if self.model is None:
             print("⚠️ AI model not available - returning mock data")
@@ -61,24 +68,33 @@ class AIAnalyzer:
             # Prepare architecture data for AI
             arch_summary = self._prepare_architecture_summary(architecture)
             
+            # Prepare code samples if provided
+            code_context = self._prepare_code_samples(code_samples) if code_samples else None
+            
             print(f"🤖 Calling Google Gemini API...")
             print(f"   Model: {self.model_name}")
             print(f"   Architecture components: {len(architecture.get('nodes', []))}")
+            if code_samples:
+                print(f"   Code samples: {len(code_samples)}")
             
-            # Create the prompt
+            # Create the prompt with code samples
             system_instruction = """You are an expert software architect specializing in enterprise application analysis and modernization.
 
-Your task is to analyze software architecture and extract:
-1. Business capabilities - what business functions the system performs
-2. Technical modules - how the system is organized
-3. Architecture patterns - design patterns used
-4. Technical debt - problems and risks
-5. Modernization opportunities - how to improve the system
+Your task is to analyze software architecture AND actual source code to:
+1. IDENTIFY the CURRENT architecture pattern used (e.g., N-Tier, MVC, Web Forms, etc.)
+2. RECOMMEND a MODERN architecture pattern (e.g., Clean Architecture, Microservices, etc.)
+3. Extract business capabilities - what business functions the system performs
+4. Identify technical debt and anti-patterns
+5. Provide specific modernization steps
 
-Provide concrete, specific insights based on the actual components and dependencies provided.
+You will be given:
+- Architecture graph with components and dependencies
+- ACTUAL SOURCE CODE samples from the legacy application
+
+Analyze the REAL CODE to understand patterns, not just component names.
 Always respond with valid JSON only."""
 
-            prompt = self._create_analysis_prompt(arch_summary, context)
+            prompt = self._create_enhanced_analysis_prompt(arch_summary, code_context, context)
             full_prompt = f"{system_instruction}\n\n{prompt}"
             
             # Call Google Gemini API
@@ -229,8 +245,145 @@ Always respond with valid JSON only."""
         
         return json.dumps(summary, indent=2)
     
+    def _prepare_code_samples(self, code_samples: List[Dict[str, str]]) -> str:
+        """Prepare code samples for AI analysis"""
+        if not code_samples:
+            return None
+        
+        code_context = "=== ACTUAL SOURCE CODE SAMPLES ===\n\n"
+        
+        for i, sample in enumerate(code_samples[:8], 1):  # Limit to 8 samples
+            code_context += f"--- Sample {i}: {sample.get('file_path', 'Unknown')} ---\n"
+            code_context += f"File Type: {sample.get('file_type', 'unknown')}\n"
+            code_context += f"Code:\n{sample.get('code', '')}\n\n"
+        
+        return code_context
+    
+    def _create_enhanced_analysis_prompt(self, arch_summary: str, code_context: str = None, user_context: str = None) -> str:
+        """Create enhanced analysis prompt with actual code"""
+        
+        prompt = f"""You are analyzing a LEGACY .NET application for modernization.
+
+ARCHITECTURE OVERVIEW:
+{arch_summary}
+
+"""
+        
+        if code_context:
+            prompt += f"""{code_context}
+
+"""
+        
+        prompt += f"""Additional Context: {user_context if user_context else "Legacy .NET application requiring modernization assessment"}
+
+Your task is to:
+1. **IDENTIFY THE CURRENT ARCHITECTURE** used in this legacy application by analyzing the actual code
+2. **RECOMMEND A MODERN ARCHITECTURE** suitable for migration
+3. Identify business capabilities and modules
+4. Detect technical debt and anti-patterns
+5. Provide specific modernization roadmap
+
+IMPORTANT: Analyze the ACTUAL CODE provided above, not just component names!
+
+Provide a JSON response with EXACTLY the following structure:
+
+{{
+    "current_architecture": {{
+        "pattern": "Detected pattern name (e.g., Traditional N-Tier, ASP.NET MVC, Web Forms, etc.)",
+        "description": "Detailed description of the CURRENT architecture based on actual code analysis",
+        "layers": ["List of layers detected in current architecture"],
+        "framework_version": "Detected .NET Framework version",
+        "issues": [
+            "Issue 1 found in current architecture",
+            "Issue 2 found in current architecture"
+        ],
+        "coupling": "high|medium|low",
+        "cohesion": "high|medium|low",
+        "evidence_from_code": [
+            "Specific code evidence 1",
+            "Specific code evidence 2"
+        ]
+    }},
+    "recommended_architecture": {{
+        "pattern": "Recommended modern pattern (e.g., Clean Architecture, Microservices, Modular Monolith, etc.)",
+        "description": "Detailed description of recommended architecture",
+        "layers": ["Layer 1", "Layer 2", "Layer 3"],
+        "benefits": [
+            "Benefit 1 of recommended architecture",
+            "Benefit 2 of recommended architecture"
+        ],
+        "migration_complexity": "high|medium|low",
+        "migration_steps": [
+            "Step 1 for migration",
+            "Step 2 for migration",
+            "Step 3 for migration"
+        ],
+        "technology_stack": {{
+            "framework": "Recommended framework",
+            "patterns": ["Pattern 1", "Pattern 2"],
+            "tools": ["Tool 1", "Tool 2"]
+        }}
+    }},
+    "capabilities": [
+        {{
+            "id": "bc1",
+            "name": "Business Capability Name",
+            "description": "What this capability does based on code analysis",
+            "modules": ["Module1", "Module2"],
+            "criticality": "high|medium|low",
+            "complexity": "high|medium|low"
+        }}
+    ],
+    "modules": [
+        {{
+            "name": "Module Name",
+            "components": ["Component1", "Component2"],
+            "purpose": "Purpose of this module",
+            "technology": "Technology used",
+            "modernization_priority": "high|medium|low"
+        }}
+    ],
+    "patterns_detected": [
+        "Design Pattern 1 found in code",
+        "Design Pattern 2 found in code"
+    ],
+    "anti_patterns": [
+        {{
+            "name": "Anti-pattern name",
+            "description": "Description with code evidence",
+            "severity": "high|medium|low",
+            "impact": "Impact on system"
+        }}
+    ],
+    "technical_debt": {{
+        "level": "high|medium|low",
+        "areas": ["Debt area 1", "Debt area 2"],
+        "estimated_effort": "Effort to address in weeks"
+    }},
+    "modernization_opportunities": [
+        {{
+            "opportunity": "Modernization opportunity",
+            "benefit": "Expected benefit",
+            "effort": "Implementation effort",
+            "priority": "high|medium|low"
+        }}
+    ],
+    "summary": "Executive summary of current vs recommended architecture"
+}}
+
+CRITICAL INSTRUCTIONS:
+- Base your analysis on ACTUAL CODE provided, not assumptions
+- CLEARLY identify the CURRENT legacy architecture pattern
+- CLEARLY recommend a MODERN architecture pattern
+- Provide SPECIFIC evidence from the code samples
+- Return ONLY valid JSON (no markdown, no explanations outside JSON)
+- Start response with {{ and end with }}
+- Ensure all strings are properly escaped"""
+        
+        return prompt
+    
     def _create_analysis_prompt(self, arch_summary: str, context: str = None) -> str:
-        """Create the analysis prompt for Gemini"""
+        """Create the analysis prompt for Gemini (fallback without code samples)"""
         
         prompt = f"""You are an expert software architect analyzing a legacy application for modernization.
 
@@ -451,5 +604,401 @@ Your entire response should be parseable by JSON.parse()."""
                 "Add API versioning and documentation (Swagger/OpenAPI)",
                 "Containerize with Docker for better deployment",
                 "Implement event-driven architecture for scalability"
+            ]
+        }
+    
+    def generate_recommendations(self, architecture: Dict[str, Any], ai_analysis: Dict[str, Any] = None, code_samples: List[Dict[str, str]] = None) -> Dict[str, Any]:
+        """
+        Generate AI-powered modernization recommendations based on architecture analysis
+        
+        Args:
+            architecture: Architecture graph data with detected patterns
+            ai_analysis: Optional existing AI analysis results
+            code_samples: Optional code samples for deeper analysis
+        """
+        
+        if self.model is None or not self.ai_enabled:
+            print("⚠️ AI model not available - returning mock recommendations")
+            return self._get_mock_recommendations()
+        
+        try:
+            # Prepare context for AI
+            current_arch = ai_analysis.get("current_architecture", {}) if ai_analysis else {}
+            recommended_arch = ai_analysis.get("recommended_architecture", {}) if ai_analysis else {}
+            patterns = architecture.get("architecture_patterns", {})
+            
+            context_data = {
+                "current_architecture": current_arch.get("pattern", "Unknown"),
+                "detected_patterns": patterns.get("detected_patterns", []),
+                "framework_versions": patterns.get("framework_versions", {}),
+                "anti_patterns": ai_analysis.get("anti_patterns", []) if ai_analysis else [],
+                "technical_debt": ai_analysis.get("technical_debt", {}) if ai_analysis else {},
+                "modernization_signals": patterns.get("modernization_signals", {})
+            }
+            
+            print(f"🤖 Generating AI-powered recommendations...")
+            print(f"   Current Architecture: {context_data['current_architecture']}")
+            
+            # Create prompt for recommendations
+            prompt = self._create_recommendations_prompt(context_data, recommended_arch, code_samples)
+            
+            # Call Google Gemini API
+            response = self.model.generate_content(prompt)
+            
+            # Parse response
+            recommendations_text = response.text
+            print(f"✅ AI recommendations received ({len(recommendations_text)} chars)")
+            
+            # Clean and extract JSON
+            recommendations_text = self._clean_json_response(recommendations_text)
+            
+            # Try to parse JSON
+            try:
+                recommendations = json.loads(recommendations_text)
+                print(f"✅ Recommendations JSON parsed successfully")
+            except json.JSONDecodeError as json_err:
+                print(f"❌ JSON parsing failed: {str(json_err)}")
+                print(f"   Attempting to fix JSON issues...")
+                
+                recommendations_text = self._fix_json_issues(recommendations_text)
+                
+                try:
+                    recommendations = json.loads(recommendations_text)
+                    print(f"✅ JSON fixed and parsed successfully")
+                except json.JSONDecodeError:
+                    print(f"❌ Could not fix JSON, using mock recommendations")
+                    return self._get_mock_recommendations()
+            
+            return self._structure_recommendations(recommendations)
+            
+        except Exception as e:
+            print(f"❌ Error generating recommendations: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            print(f"   Falling back to mock recommendations")
+            return self._get_mock_recommendations()
+    
+    def _create_recommendations_prompt(self, context_data: Dict[str, Any], recommended_arch: Dict[str, Any], code_samples: List[Dict[str, str]] = None) -> str:
+        """Create prompt for generating recommendations"""
+        
+        prompt = f"""You are an expert software architect creating a PRACTICAL modernization roadmap for a legacy .NET application.
+
+CURRENT STATE:
+- Architecture: {context_data.get('current_architecture', 'Unknown')}
+- Framework: {json.dumps(context_data.get('framework_versions', {}), indent=2)}
+- Detected Patterns: {json.dumps([p.get('name') for p in context_data.get('detected_patterns', [])], indent=2)}
+- Anti-Patterns: {json.dumps([a.get('name') for a in context_data.get('anti_patterns', [])[:5]], indent=2)}
+- Technical Debt Level: {context_data.get('technical_debt', {}).get('level', 'Unknown')}
+- Modernization Priority: {context_data.get('modernization_signals', {}).get('priority', 'Unknown')}
+
+RECOMMENDED ARCHITECTURE:
+{json.dumps(recommended_arch, indent=2) if recommended_arch else "To be determined based on analysis"}
+
+Generate SPECIFIC, ACTIONABLE recommendations in three categories:
+
+1. QUICK WINS - Low effort, high impact improvements (1-4 weeks each)
+2. REFACTORING - Medium to high effort improvements (4-12 weeks each)  
+3. MODERNIZATION PATH - Phased migration plan with timeline
+
+Return a JSON response with EXACTLY this structure:
+
+{{
+    "quick_wins": [
+        {{
+            "id": "qw1",
+            "title": "Short descriptive title",
+            "effort": "low|medium|high",
+            "impact": "low|medium|high|very_high",
+            "priority": "high|medium|low",
+            "description": "Detailed description of what to do and why",
+            "benefits": ["Benefit 1", "Benefit 2"],
+            "steps": ["Step 1", "Step 2"],
+            "estimated_hours": 40,
+            "risk": "low|medium|high"
+        }}
+    ],
+    "refactoring": [
+        {{
+            "id": "ref1",
+            "title": "Refactoring title",
+            "effort": "medium|high|very_high",
+            "impact": "medium|high|very_high",
+            "priority": "high|medium|low",
+            "description": "What to refactor and why",
+            "benefits": ["Benefit 1", "Benefit 2"],
+            "steps": ["Step 1", "Step 2"],
+            "estimated_weeks": 8,
+            "dependencies": ["qw1"],
+            "risk": "medium|high"
+        }}
+    ],
+    "modernization_path": [
+        {{
+            "phase": 1,
+            "title": "Phase name",
+            "duration_weeks": 4,
+            "description": "What happens in this phase",
+            "items": ["qw1", "qw2"],
+            "deliverables": ["Deliverable 1", "Deliverable 2"],
+            "success_criteria": ["Criterion 1", "Criterion 2"]
+        }}
+    ],
+    "total_estimated_effort": {{
+        "quick_wins_hours": 120,
+        "refactoring_weeks": 24,
+        "total_timeline_months": 6
+    }},
+    "priority_order": ["qw1", "qw2", "ref1", "ref2"],
+    "key_recommendations": [
+        "Most important recommendation 1",
+        "Most important recommendation 2"
+    ]
+}}
+
+IMPORTANT GUIDELINES:
+- Base recommendations on ACTUAL detected patterns and anti-patterns
+- Make recommendations SPECIFIC to the current architecture
+- Prioritize based on technical debt and modernization signals
+- Include realistic effort estimates
+- Consider dependencies between items
+- Focus on practical, achievable improvements
+- Return ONLY valid JSON (no markdown, no explanations outside JSON)
+
+Your entire response must be valid JSON starting with {{ and ending with }}"""
+        
+        return prompt
+    
+    def _structure_recommendations(self, recommendations: Dict[str, Any]) -> Dict[str, Any]:
+        """Validate and structure recommendations response"""
+        
+        structured = {
+            "quick_wins": recommendations.get("quick_wins", []),
+            "refactoring": recommendations.get("refactoring", []),
+            "modernization_path": recommendations.get("modernization_path", []),
+            "total_estimated_effort": recommendations.get("total_estimated_effort", {}),
+            "priority_order": recommendations.get("priority_order", []),
+            "key_recommendations": recommendations.get("key_recommendations", [])
+        }
+        
+        return structured
+    
+    def _get_mock_recommendations(self) -> Dict[str, Any]:
+        """Return mock recommendations when AI is not available"""
+        return {
+            "quick_wins": [
+                {
+                    "id": "qw1",
+                    "title": "Enable Code Analysis & Fix Critical Warnings",
+                    "effort": "low",
+                    "impact": "medium",
+                    "priority": "high",
+                    "description": "Enable static code analysis tools (Roslyn analyzers) and fix critical warnings to improve code quality immediately",
+                    "benefits": [
+                        "Identify potential bugs early",
+                        "Improve code maintainability",
+                        "Establish quality baseline"
+                    ],
+                    "steps": [
+                        "Add Roslyn analyzers NuGet packages",
+                        "Configure ruleset for critical warnings",
+                        "Fix top 10 critical issues",
+                        "Add pre-commit hooks"
+                    ],
+                    "estimated_hours": 40,
+                    "risk": "low"
+                },
+                {
+                    "id": "qw2",
+                    "title": "Add Dependency Injection Container",
+                    "effort": "low",
+                    "impact": "high",
+                    "priority": "high",
+                    "description": "Replace direct instantiation with DI container to improve testability and decouple dependencies",
+                    "benefits": [
+                        "Easier unit testing",
+                        "Better separation of concerns",
+                        "Flexible dependency management"
+                    ],
+                    "steps": [
+                        "Add DI container (Microsoft.Extensions.DependencyInjection)",
+                        "Register services in Startup",
+                        "Refactor constructors to use injection",
+                        "Remove direct 'new' instantiations"
+                    ],
+                    "estimated_hours": 60,
+                    "risk": "low"
+                },
+                {
+                    "id": "qw3",
+                    "title": "Migrate to Entity Framework Core",
+                    "effort": "medium",
+                    "impact": "high",
+                    "priority": "medium",
+                    "description": "Upgrade from EF 6 to EF Core for better performance, cross-platform support, and modern features",
+                    "benefits": [
+                        "Better performance",
+                        "Cross-platform compatibility",
+                        "Active development and support"
+                    ],
+                    "steps": [
+                        "Install EF Core packages",
+                        "Update DbContext configuration",
+                        "Migrate entity configurations",
+                        "Test all database operations"
+                    ],
+                    "estimated_hours": 80,
+                    "risk": "medium"
+                }
+            ],
+            "refactoring": [
+                {
+                    "id": "ref1",
+                    "title": "Implement Repository Pattern Properly",
+                    "effort": "medium",
+                    "impact": "high",
+                    "priority": "high",
+                    "description": "Create proper repository interfaces and implementations to abstract data access and enable testing",
+                    "benefits": [
+                        "Testable data access layer",
+                        "Separation of concerns",
+                        "Easier to swap data sources"
+                    ],
+                    "steps": [
+                        "Define repository interfaces in domain layer",
+                        "Implement repositories in infrastructure",
+                        "Add unit of work pattern",
+                        "Update services to use repositories"
+                    ],
+                    "estimated_weeks": 4,
+                    "dependencies": ["qw2"],
+                    "risk": "medium"
+                },
+                {
+                    "id": "ref2",
+                    "title": "Extract Domain Layer",
+                    "effort": "high",
+                    "impact": "very_high",
+                    "priority": "high",
+                    "description": "Create a separate domain layer with business entities, value objects, and domain logic following DDD principles",
+                    "benefits": [
+                        "Clear business logic separation",
+                        "Technology-independent domain",
+                        "Better testability and maintainability"
+                    ],
+                    "steps": [
+                        "Create Domain project/folder",
+                        "Extract entities from data models",
+                        "Identify and create value objects",
+                        "Move business logic to domain",
+                        "Define domain interfaces"
+                    ],
+                    "estimated_weeks": 8,
+                    "dependencies": ["ref1"],
+                    "risk": "medium"
+                },
+                {
+                    "id": "ref3",
+                    "title": "Implement CQRS Pattern",
+                    "effort": "high",
+                    "impact": "high",
+                    "priority": "medium",
+                    "description": "Separate read and write operations using CQRS to optimize performance and scalability",
+                    "benefits": [
+                        "Optimized read/write operations",
+                        "Better scalability",
+                        "Clearer separation of concerns"
+                    ],
+                    "steps": [
+                        "Install MediatR library",
+                        "Create Commands and Queries",
+                        "Implement handlers",
+                        "Update controllers to use mediator"
+                    ],
+                    "estimated_weeks": 6,
+                    "dependencies": ["ref2"],
+                    "risk": "medium"
+                }
+            ],
+            "modernization_path": [
+                {
+                    "phase": 1,
+                    "title": "Foundation & Quick Wins",
+                    "duration_weeks": 4,
+                    "description": "Establish foundation for modernization with quick wins and immediate improvements",
+                    "items": ["qw1", "qw2", "qw3"],
+                    "deliverables": [
+                        "DI container implemented",
+                        "EF Core migration completed",
+                        "Code analysis enabled"
+                    ],
+                    "success_criteria": [
+                        "All services use dependency injection",
+                        "EF Core working in production",
+                        "Zero critical code warnings"
+                    ]
+                },
+                {
+                    "phase": 2,
+                    "title": "Architecture Refactoring",
+                    "duration_weeks": 12,
+                    "description": "Refactor to proper layered architecture with repository pattern and domain layer",
+                    "items": ["ref1", "ref2"],
+                    "deliverables": [
+                        "Repository pattern implemented",
+                        "Domain layer extracted",
+                        "Business logic separated"
+                    ],
+                    "success_criteria": [
+                        "80% unit test coverage of domain layer",
+                        "No direct database dependencies in business logic",
+                        "All repositories have interfaces"
+                    ]
+                },
+                {
+                    "phase": 3,
+                    "title": "Advanced Patterns & Optimization",
+                    "duration_weeks": 8,
+                    "description": "Implement advanced patterns like CQRS and optimize for performance",
+                    "items": ["ref3"],
+                    "deliverables": [
+                        "CQRS implemented for complex operations",
+                        "Performance optimizations applied",
+                        "Comprehensive test suite"
+                    ],
+                    "success_criteria": [
+                        "50% improvement in read operation performance",
+                        "All business operations use commands/queries",
+                        "Integration tests passing"
+                    ]
+                },
+                {
+                    "phase": 4,
+                    "title": "Migration to .NET 8",
+                    "duration_weeks": 8,
+                    "description": "Migrate the entire application to .NET 8 and ASP.NET Core",
+                    "items": [],
+                    "deliverables": [
+                        ".NET 8 migration completed",
+                        "ASP.NET Core implementation",
+                        "Production deployment"
+                    ],
+                    "success_criteria": [
+                        "Application running on .NET 8",
+                        "All tests passing",
+                        "Performance meets or exceeds baseline"
+                    ]
+                }
+            ],
+            "total_estimated_effort": {
+                "quick_wins_hours": 180,
+                "refactoring_weeks": 18,
+                "total_timeline_months": 8
+            },
+            "priority_order": ["qw2", "qw1", "qw3", "ref1", "ref2", "ref3"],
+            "key_recommendations": [
+                "Start with dependency injection (qw2) as it enables everything else",
+                "Migrate to EF Core early (qw3) to avoid dual maintenance",
+                "Focus on domain layer extraction (ref2) as the foundation for clean architecture",
+                "Plan .NET 8 migration as final step after architecture is solid"
             ]
         }
