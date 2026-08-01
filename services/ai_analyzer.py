@@ -4,7 +4,7 @@ import os
 import google.generativeai as genai
 
 
-class AIAvnalyzer:
+class AIAnalyzer:
     """AI-powered analysis using Google Gemini"""
     
     def __init__(self):
