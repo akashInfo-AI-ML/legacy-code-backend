@@ -257,11 +257,17 @@ def impact_analysis(request: ImpactAnalysisRequest):
         if not project.get("architecture"):
             raise HTTPException(status_code=400, detail="Architecture not analyzed yet")
         
-        # Impact analysis
+        # Get additional context for AI analysis
+        code_samples = project.get("code_samples", [])
+        ai_analysis = project.get("ai_analysis")
+        
+        # Impact analysis with AI
         impact = impact_analyzer.analyze(
             architecture=project["architecture"],
             change_scope=request.change_scope,
-            affected_modules=request.affected_modules
+            affected_modules=request.affected_modules,
+            ai_analysis=ai_analysis,
+            code_samples=code_samples
         )
         
         project["impact_analysis"] = impact
@@ -270,8 +276,14 @@ def impact_analysis(request: ImpactAnalysisRequest):
             "project_id": request.project_id,
             "affected_services": impact.get("affected_services", []),
             "risk_level": impact.get("risk_level", "medium"),
+            "risk_assessment": impact.get("risk_assessment", {}),
             "dependencies": impact.get("dependencies", []),
-            "estimated_effort": impact.get("estimated_effort", "medium")
+            "dependency_chain": impact.get("dependency_chain", []),
+            "estimated_effort": impact.get("estimated_effort", "medium"),
+            "testing_scope": impact.get("testing_scope", {}),
+            "recommendations": impact.get("recommendations", []),
+            "rollback_strategy": impact.get("rollback_strategy", {}),
+            "deployment_strategy": impact.get("deployment_strategy", {})
         }
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -386,9 +398,11 @@ def get_complete_analysis(project_id: str):
             print("🗺️ Generating migration roadmap...")
             business_rules = project.get("business_rules")
             if not business_rules:
+                code_samples = project.get("code_samples", [])
                 business_rules = business_rules_extractor.extract(
                     scan_results=project["scan_results"],
-                    architecture=project["architecture"]
+                    architecture=project["architecture"],
+                    code_samples=code_samples
                 )
                 project["business_rules"] = business_rules
             
@@ -485,10 +499,12 @@ def get_business_rules(project_id: str):
         if not project.get("architecture"):
             raise HTTPException(status_code=400, detail="Architecture not analyzed yet")
         
-        # Extract business rules
+        # Extract business rules with actual code
+        code_samples = project.get("code_samples", [])
         business_rules = business_rules_extractor.extract(
             scan_results=project["scan_results"],
-            architecture=project["architecture"]
+            architecture=project["architecture"],
+            code_samples=code_samples
         )
         
         project["business_rules"] = business_rules
@@ -554,9 +570,11 @@ def get_migration_roadmap(project_id: str):
             raise HTTPException(status_code=400, detail="Architecture not analyzed yet")
         
         if not project.get("business_rules"):
+            code_samples = project.get("code_samples", [])
             business_rules = business_rules_extractor.extract(
                 scan_results=project["scan_results"],
-                architecture=project["architecture"]
+                architecture=project["architecture"],
+                code_samples=code_samples
             )
             project["business_rules"] = business_rules
         

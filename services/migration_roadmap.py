@@ -38,6 +38,247 @@ class MigrationRoadmapGenerator:
                  ai_analysis: Dict[str, Any] = None) -> Dict[str, Any]:
         """Generate comprehensive migration roadmap"""
         
+        # Try AI-based generation first if available
+        if self.model and self.ai_enabled:
+            try:
+                print("🤖 Generating migration roadmap with AI...")
+                ai_roadmap = self._generate_with_ai(
+                    architecture=architecture,
+                    business_rules=business_rules,
+                    effort_estimate=effort_estimate,
+                    ai_analysis=ai_analysis
+                )
+                if ai_roadmap:
+                    print("✅ AI-generated migration roadmap ready!")
+                    return ai_roadmap
+            except Exception as e:
+                print(f"⚠️ AI generation failed: {str(e)}, falling back to template-based approach")
+        
+        # Fallback to template-based generation
+        print("📋 Generating migration roadmap with templates...")
+        return self._generate_template_based(architecture, business_rules, effort_estimate, ai_analysis)
+    
+    def _generate_with_ai(self,
+                          architecture: Dict[str, Any],
+                          business_rules: Dict[str, Any],
+                          effort_estimate: Dict[str, Any],
+                          ai_analysis: Dict[str, Any] = None) -> Dict[str, Any]:
+        """Generate migration roadmap using AI"""
+        
+        prompt = self._create_roadmap_prompt(architecture, business_rules, effort_estimate, ai_analysis)
+        
+        try:
+            response = self.model.generate_content(prompt)
+            roadmap_text = response.text
+            
+            # Clean and parse JSON
+            roadmap_text = roadmap_text.strip()
+            if roadmap_text.startswith("```json"):
+                roadmap_text = roadmap_text[7:]
+            if roadmap_text.startswith("```"):
+                roadmap_text = roadmap_text[3:]
+            if roadmap_text.endswith("```"):
+                roadmap_text = roadmap_text[:-3]
+            roadmap_text = roadmap_text.strip()
+            
+            roadmap_data = json.loads(roadmap_text)
+            
+            # Validate and structure the response
+            return self._structure_ai_roadmap(roadmap_data)
+            
+        except json.JSONDecodeError as e:
+            print(f"⚠️ JSON parsing error in AI roadmap: {str(e)}")
+            return None
+        except Exception as e:
+            print(f"⚠️ AI roadmap generation error: {str(e)}")
+            return None
+    
+    def _create_roadmap_prompt(self,
+                               architecture: Dict[str, Any],
+                               business_rules: Dict[str, Any],
+                               effort_estimate: Dict[str, Any],
+                               ai_analysis: Dict[str, Any] = None) -> str:
+        """Create prompt for AI roadmap generation"""
+        
+        # Prepare architecture summary
+        arch_summary = {
+            "detected_patterns": architecture.get("architecture_patterns", {}).get("detected_patterns", []),
+            "layers": architecture.get("layers", []),
+            "node_count": len(architecture.get("nodes", [])),
+            "complexity": architecture.get("metrics", {}).get("cyclic_complexity", 0),
+            "anti_patterns": architecture.get("architecture_patterns", {}).get("anti_patterns", [])
+        }
+        
+        # Prepare current and recommended architecture
+        current_arch = ai_analysis.get("current_architecture", {}) if ai_analysis else {}
+        recommended_arch = ai_analysis.get("recommended_architecture", {}) if ai_analysis else {}
+        
+        # Prepare business rules summary
+        business_summary = {
+            "total_rules": len(business_rules.get("business_rules", [])),
+            "externalizable": len(business_rules.get("externalization_candidates", [])),
+            "critical_rules": [r for r in business_rules.get("business_rules", []) if r.get("criticality") == "high"]
+        }
+        
+        # Prepare effort summary
+        effort_summary = {
+            "total_weeks": effort_estimate.get("time_estimates", {}).get("scenarios", {}).get("medium_team", {}).get("weeks", 20),
+            "story_points": effort_estimate.get("story_points", {}).get("total", 0),
+            "risks": effort_estimate.get("risks", [])
+        }
+        
+        prompt = f"""You are an expert software architect specializing in legacy .NET application modernization.
+
+Based on the analysis below, generate a comprehensive, realistic migration roadmap tailored to this specific application.
+
+## Current Architecture Analysis
+{json.dumps(arch_summary, indent=2)}
+
+## Current Architecture Pattern
+{json.dumps(current_arch, indent=2) if current_arch else "Not analyzed"}
+
+## Recommended Target Architecture
+{json.dumps(recommended_arch, indent=2) if recommended_arch else "Not analyzed"}
+
+## Business Rules Analysis
+{json.dumps(business_summary, indent=2)}
+
+## Effort Estimate
+{json.dumps(effort_summary, indent=2)}
+
+## Instructions
+Generate a migration roadmap with the following structure in valid JSON format:
+
+1. **Migration Strategy**: Choose between "strangler_fig", "big_bang", or "phased_migration" based on:
+   - Code complexity (cyclic_complexity: {arch_summary.get('complexity', 0)})
+   - System size ({arch_summary.get('node_count', 0)} nodes)
+   - Anti-patterns found: {len(arch_summary.get('anti_patterns', []))}
+   Provide rationale and detailed advantages/challenges.
+
+2. **Modernization Steps**: Generate 8-12 ordered steps tailored to THIS codebase. Each step must include:
+   - Order number
+   - Category (preparation, analysis, foundation, database, architecture, api, business_logic, performance, deployment, training)
+   - Title and description specific to detected patterns
+   - 3-5 concrete tasks addressing the specific anti-patterns and issues found
+   - Dependencies (array of step numbers)
+   - Estimated duration in weeks
+   - Priority (critical/high/medium/low)
+
+3. **Technology Stack**: Recommend specific technologies based on detected patterns:
+   - Target framework (e.g., .NET 8, ASP.NET Core)
+   - Database (consider current usage)
+   - API technology
+   - Frontend framework (if applicable)
+   - Cloud platform
+   - DevOps tools
+   - Monitoring and logging
+
+4. **Parallel Run Strategy**: How to run old and new systems side-by-side during migration
+
+5. **Rollback Plan**: Detailed rollback procedures for each phase
+
+6. **Success Metrics**: KPIs to measure migration success (technical, business, cost metrics)
+
+7. **Timeline**: Break down the {effort_summary.get('total_weeks', 20)} weeks into phases
+
+8. **Critical Path**: Identify bottleneck tasks that cannot be delayed
+
+IMPORTANT: 
+- Base ALL recommendations on the ACTUAL detected patterns and anti-patterns
+- Reference specific issues found in the code (God Classes, circular dependencies, etc.)
+- Make the roadmap realistic and achievable
+- Provide concrete, actionable steps, not generic advice
+- Return ONLY valid JSON, no markdown formatting
+
+Return the response in this exact JSON structure:
+{{
+  "strategy": {{
+    "recommended_approach": "strangler_fig|big_bang|phased_migration",
+    "details": {{
+      "name": "Strategy Name",
+      "description": "...",
+      "advantages": ["..."],
+      "challenges": ["..."],
+      "best_for": "...",
+      "rationale": "..."
+    }}
+  }},
+  "modernization_steps": [
+    {{
+      "order": 1,
+      "category": "preparation",
+      "title": "...",
+      "description": "...",
+      "tasks": ["...", "..."],
+      "dependencies": [],
+      "estimated_duration": "X weeks",
+      "priority": "critical"
+    }}
+  ],
+  "technology_stack": {{
+    "backend": {{
+      "framework": "...",
+      "language_version": "...",
+      "rationale": "..."
+    }},
+    "database": {{
+      "primary": "...",
+      "orm": "...",
+      "migration_tools": ["..."]
+    }},
+    "frontend": {{}},
+    "cloud": {{}},
+    "devops": {{}},
+    "observability": {{}}
+  }},
+  "parallel_run_strategy": {{
+    "approach": "...",
+    "duration": "...",
+    "components": []
+  }},
+  "rollback_plan": {{
+    "strategies": [],
+    "checkpoints": []
+  }},
+  "success_metrics": {{
+    "technical_metrics": [],
+    "business_metrics": [],
+    "cost_metrics": []
+  }},
+  "timeline": {{
+    "total_weeks": {effort_summary.get('total_weeks', 20)},
+    "phases": []
+  }},
+  "critical_path": {{
+    "description": "...",
+    "steps": [],
+    "recommendations": []
+  }}
+}}"""
+        
+        return prompt
+    
+    def _structure_ai_roadmap(self, ai_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Validate and structure AI-generated roadmap"""
+        
+        return {
+            "strategy": ai_data.get("strategy", {}),
+            "modernization_steps": ai_data.get("modernization_steps", []),
+            "technology_stack": ai_data.get("technology_stack", {}),
+            "parallel_run_strategy": ai_data.get("parallel_run_strategy", {}),
+            "rollback_plan": ai_data.get("rollback_plan", {}),
+            "success_metrics": ai_data.get("success_metrics", {}),
+            "timeline": ai_data.get("timeline", {}),
+            "critical_path": ai_data.get("critical_path", {})
+        }
+    
+    def _generate_template_based(self,
+                                 architecture: Dict[str, Any],
+                                 business_rules: Dict[str, Any],
+                                 effort_estimate: Dict[str, Any],
+                                 ai_analysis: Dict[str, Any] = None) -> Dict[str, Any]:
+        """Fallback template-based generation"""
+        
         # Generate migration strategy
         strategy = self._determine_migration_strategy(architecture)
         
